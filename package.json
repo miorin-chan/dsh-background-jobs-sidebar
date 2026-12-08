@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-background-jobs-sidebar",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "description": "Shows active jobs from every session directly above the account control in the left sidebar.",
   "type": "module",
