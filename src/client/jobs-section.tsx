@@ -8,7 +8,7 @@ import { JOBS_PATH, parseActiveJobs } from '../lib/jobs.js'
 import type { ActiveJob } from '../lib/jobs.js'
 import { reconcileRows } from './job-entries.js'
 import type { JobEntry, JobMotion } from './job-entries.js'
-import { observeListSpace } from './list-space.js'
+import { observeSidebarFooterSpace } from '@miorin/dsh-sidebar-anchors'
 import type { NS } from './locale.js'
 import { STYLES } from './styles.js'
 
@@ -75,7 +75,15 @@ export function JobsSection(props: JobsProps) {
   const listExpanded = expanded && !listClipped
 
   useLayoutEffect(() => {
-    if (section.current !== null) return observeListSpace(section.current, setListClipped)
+    if (section.current !== null) {
+      return observeSidebarFooterSpace(section.current, setListClipped, {
+        limitProperty: '--dsh-background-jobs-list-limit',
+        headerSelector: '.dsh-background-jobs-header',
+        listSelector: '.dsh-background-jobs-list',
+        rowHeight: 44,
+        labelBottom: 23,
+      })
+    }
   }, [])
 
   useEffect(() => {
