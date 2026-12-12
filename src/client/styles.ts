@@ -1,8 +1,5 @@
 export const STYLES = `
-  /* The footer is a flex row. Give the final, wide entry its own line.
-     DSH 0.2.3 wraps each list entry in a [data-slot-item] row root, so match both shapes. */
-  div:has(> .dsh-background-jobs),
-  div:has(> [data-slot="sidebar.footer.action"] > .dsh-background-jobs),
+  /* The footer is a flex row; give the final, wide entry its own line. */
   div:has(> [data-slot="sidebar.footer.action"] > [data-slot-item] > .dsh-background-jobs) { flex-wrap: wrap; }
   .dsh-background-jobs {
     flex: 0 0 100%;
