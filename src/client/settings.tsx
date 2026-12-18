@@ -44,7 +44,7 @@ function DefaultViewSetting({ t }: PropsLocale<typeof NS>) {
       description={t('expandByDefaultHint')}
       descriptionId={id}
       feedback={failed ? { text: t('saveFailed'), tone: 'alert' } : undefined}
-      control={<Switch label={label} checked={checked} onChange={save} describedBy={id} />}
+      control={<Switch label={`${t('heading')} · ${label}`} checked={checked} onChange={save} describedBy={id} />}
     />
   </KnobsPanel>
 }

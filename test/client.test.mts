@@ -206,7 +206,7 @@ test('saves an independent default for the next page through the title or the na
   const initial = page.row()
   assert.equal(initial['data-dsh-default-view'], '')
   assert.equal(initial.control.type, Switch)
-  assert.equal(initial.control.props.label, initial.title)
+  assert.equal(initial.control.props.label, `Background jobs · ${initial.title}`)
   assert.equal(initial.control.props.describedBy, initial.descriptionId)
   assert.equal(initial.description, page.labels.en.expandByDefaultHint)
   assert.equal(initial.control.props.checked, false)
