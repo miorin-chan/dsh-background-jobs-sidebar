@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 
 const require = createRequire(import.meta.url)
 let registration
@@ -8,19 +8,18 @@ globalThis.window = { __ModuleLoader__: { load(entry) { registration = entry } }
 await import('../client.js')
 
 assert.equal(registration.id, '@miorin/dsh-background-jobs-sidebar')
-// The shell seeds these modules; the primitives are resolved only when the section renders.
+// The shell supplies the runtime modules, including the native controls.
 const seeded = new Set(['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'])
-const plugin = registration.factory((id: string) => {
-  assert.ok(seeded.has(id), `unexpected client import ${id}`)
-  return id === '@deepseek-ai/dsh-client-ui-primitives' ? {} : require(id)
-})
 const slot = 'sidebar.footer.action'
+const config = 'plugins.bundle.config'
+const preference = 'dsh.background-jobs-sidebar.default-expanded.v1'
+const Switch = () => null
 
-test('registers the localized sidebar layer and removes its effects on unload', () => {
+function install(runtime = createRuntime()) {
   const disposers = []
   const dictionaries = new Map()
   const components = new Map()
-  plugin.apply({
+  runtime.plugin.apply({
     effect(install) { disposers.push(install()) },
     locale: {
       register(namespace, labels) {
@@ -30,32 +29,61 @@ test('registers the localized sidebar layer and removes its effects on unload', 
     },
     slots: {
       inject(name, register) {
-        assert.equal(name, slot)
+        assert.ok(name === slot || name === config)
         return register()
       },
       register(spec, component) {
-        assert.equal(spec.name, slot)
-        assert.equal(spec.locale, spec.id)
-        assert.equal(spec.order, 100)
-        components.set(spec.id, component)
-        return () => { components.delete(spec.id) }
+        assert.equal(spec.locale, 'dsh-background-jobs-sidebar')
+        if (spec.name === slot) {
+          assert.equal(spec.id, spec.locale)
+          assert.equal(spec.order, 100)
+        } else {
+          assert.equal(spec.name, config)
+          assert.equal(spec.key, registration.id)
+        }
+        components.set(spec.name, component)
+        return () => { components.delete(spec.name) }
       },
     },
     uiWorkspace: { openSession() {} },
   })
 
   const labels = dictionaries.get('dsh-background-jobs-sidebar')
-  assert.equal(labels.zh.heading, '后台任务')
-  assert.equal(Object.keys(labels).length, 8)
+  const settings = components.get(config)
+  return {
+    labels,
+    footer: components.get(slot),
+    settings,
+    row(locale = 'en') {
+      const panel = runtime.render(settings({ view: 'page', t: (key: string) => labels[locale][key] }))
+      assert.equal(panel.props.scope, registration.id)
+      return panel.props.children.props
+    },
+    dispose() {
+      runtime.unmount()
+      for (const dispose of disposers.reverse()) dispose()
+      assert.equal(components.size, 0)
+      assert.equal(dictionaries.size, 0)
+    },
+  }
+}
 
-  const footer = components.get('dsh-background-jobs-sidebar')
+test('registers only the localized footer and package settings and removes both on unload', () => {
+  const { labels, footer, settings, dispose } = install()
+  assert.equal(labels.zh.heading, '后台任务')
+  assert.equal(labels.zh.expandByDefault, '默认展开')
+  assert.equal(labels.zh.expandByDefaultHint, '下次打开或刷新页面时生效。')
+  assert.equal(labels.en.expandByDefault, 'Expand by default')
+  assert.equal(labels.en.expandByDefaultHint, 'Takes effect the next time you open or reload the page.')
+  for (const locale of ['en', 'zh', 'ja', 'de', 'es', 'fr', 'pt', 'ru']) {
+    for (const key of ['expandByDefault', 'expandByDefaultHint', 'saveFailed']) assert.ok(labels[locale][key])
+  }
+
   const open = footer({ wide: true })
   assert.equal(open.type.name, 'JobsSection')
   assert.equal(footer({ wide: false }), null)
-
-  for (const dispose of disposers.reverse()) dispose()
-  assert.equal(components.size, 0)
-  assert.equal(dictionaries.size, 0)
+  assert.equal(settings({ view: 'summary' }), null)
+  dispose()
 })
 
 type ElementNode = { type?: unknown, props?: Record<string, unknown> }
@@ -74,7 +102,7 @@ function findElement(node: unknown, match: (element: ElementNode) => boolean): E
   return findElement(element.props?.children, match)
 }
 
-test('starts collapsed and highlights the header count when jobs are active', () => {
+function createRuntime() {
   const states: unknown[] = []
   const cleanups: (() => void)[] = []
   let hookIndex = 0
@@ -133,6 +161,8 @@ test('starts collapsed and highlights the header count when jobs are active', ()
     if (id === 'react') return react
     if (id === '@deepseek-ai/dsh-client-ui-primitives') {
       return {
+        Switch,
+        IconPanelLeftOutlineMedium: () => null,
         IconTriangleRightFillRegular: () => null,
         Tooltip: ({ children }: { children?: unknown }) => children,
       }
@@ -140,28 +170,112 @@ test('starts collapsed and highlights the header count when jobs are active', ()
     return require(id)
   })
 
-  const disposers: (() => void)[] = []
-  const components = new Map<string, (props: Record<string, unknown>) => { type: (props: Record<string, unknown>) => unknown, props: Record<string, unknown> }>()
-  fakePlugin.apply({
-    effect(install: () => () => void) { disposers.push(install()) },
-    locale: { register: () => () => {} },
-    slots: {
-      inject: (_name: string, register: () => () => void) => register(),
-      register: (spec: { id: string }, component: (props: Record<string, unknown>) => { type: (props: Record<string, unknown>) => unknown, props: Record<string, unknown> }) => {
-        components.set(spec.id, component)
-        return () => { components.delete(spec.id) }
-      },
+  return {
+    plugin: fakePlugin,
+    render(element) {
+      hookIndex = 0
+      pendingEffects = []
+      const tree = element.type(element.props)
+      for (const runEffect of pendingEffects) runEffect()
+      return tree
     },
-    uiWorkspace: { openSession() {} },
-  })
+    unmount() {
+      for (const cleanup of cleanups.splice(0)) cleanup()
+      states.length = 0
+    },
+  }
+}
 
-  const footer = components.get('dsh-background-jobs-sidebar')!
-  const open = footer({
+function localPreferences(t: TestContext) {
+  const values = new Map<string, string>()
+  const storage = {
+    getItem(key: string) { return values.get(key) ?? null },
+    setItem(key: string, value: string) { values.set(key, value) },
+  }
+  Object.defineProperty(window, 'localStorage', { configurable: true, value: storage })
+  t.after(() => { Reflect.deleteProperty(window, 'localStorage') })
+  return { values, storage }
+}
+
+test('saves an independent default for the next page through the title or the native switch', t => {
+  const { values } = localPreferences(t)
+  const otherKey = 'dsh.other-sidebar.default-expanded.v1'
+  values.set(otherKey, 'true')
+  const runtime = createRuntime()
+  const page = install(runtime)
+  const initial = page.row()
+  assert.equal(initial['data-dsh-default-view'], '')
+  assert.equal(initial.control.type, Switch)
+  assert.equal(initial.control.props.label, initial.title)
+  assert.equal(initial.control.props.describedBy, initial.descriptionId)
+  assert.equal(initial.description, page.labels.en.expandByDefaultHint)
+  assert.equal(initial.control.props.checked, false)
+  initial.onTitleClick()
+  assert.equal(page.row().control.props.checked, true)
+  assert.equal(values.get(preference), 'true')
+  // Opening a previously narrow sidebar still uses the value captured in apply.
+  assert.equal(page.footer({ wide: true }).props.initialExpanded, false)
+  page.dispose()
+
+  const next = install(runtime)
+  assert.equal(next.row().control.props.checked, true)
+  assert.equal(next.footer({ wide: true }).props.initialExpanded, true)
+  next.row().control.props.onChange(false)
+  assert.equal(next.row().control.props.checked, false)
+  assert.equal(values.get(preference), 'false')
+  assert.equal(values.get(otherKey), 'true')
+  assert.equal(next.footer({ wide: true }).props.initialExpanded, true)
+  next.dispose()
+})
+
+test('invalid or inaccessible storage falls back to collapsed without overwriting the value', t => {
+  const { values } = localPreferences(t)
+  const runtime = createRuntime()
+  for (const value of ['false', '1', 'TRUE', ' true ', '"true"', '']) {
+    values.set(preference, value)
+    const page = install(runtime)
+    assert.equal(page.footer({ wide: true }).props.initialExpanded, false)
+    assert.equal(page.row().control.props.checked, false)
+    assert.equal(values.get(preference), value)
+    page.dispose()
+  }
+  Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('blocked') } })
+  const page = install(runtime)
+  assert.equal(page.footer({ wide: true }).props.initialExpanded, false)
+  page.row('zh').onTitleClick()
+  assert.equal(page.row('zh').control.props.checked, false)
+  assert.deepEqual(page.row('zh').feedback, { tone: 'alert', text: '未能保存设置。' })
+  page.dispose()
+})
+
+test('failed writes leave a saved true value visible and a successful retry clears the alert', t => {
+  const { values, storage } = localPreferences(t)
+  values.set(preference, 'true')
+  const { labels, row, dispose } = install()
+  const write = storage.setItem
+  storage.setItem = () => { throw new Error('quota exceeded') }
+  row().control.props.onChange(false)
+  assert.equal(values.get(preference), 'true')
+  assert.equal(row().control.props.checked, true)
+  assert.deepEqual(row().feedback, { tone: 'alert', text: labels.en.saveFailed })
+  storage.setItem = write
+  row().onTitleClick()
+  assert.equal(values.get(preference), 'false')
+  assert.equal(row().control.props.checked, false)
+  assert.equal(row().feedback, undefined)
+  dispose()
+})
+
+test('keeps manual expansion across sidebar remounts and highlights active jobs without saving', t => {
+  const { values } = localPreferences(t)
+  const runtime = createRuntime()
+  const { footer, dispose } = install(runtime)
+  const props = {
     wide: true,
     t: (key: string) => key,
     useSessions: () => undefined,
     useWorkspaces: () => false,
-  })
+  }
 
   const sources: { url: string, onmessage: ((event: MessageEvent<string>) => void) | null, onerror: (() => void) | null, closed: boolean, close: () => void }[] = []
   const previousEventSource = globalThis.EventSource
@@ -180,13 +294,7 @@ test('starts collapsed and highlights the header count when jobs are active', ()
   globalThis.window.matchMedia = ((query: string) => ({ media: query, matches: false })) as unknown as typeof window.matchMedia
 
   try {
-    const render = () => {
-      hookIndex = 0
-      pendingEffects = []
-      const tree = open.type(open.props)
-      for (const runEffect of pendingEffects) runEffect()
-      return tree
-    }
+    const render = () => runtime.render(footer(props))
     const countPropsOf = (tree: unknown) => {
       const node = findElement(tree, element => element.props?.className === 'dsh-background-jobs-count')
       assert.ok(node?.props)
@@ -245,10 +353,22 @@ test('starts collapsed and highlights the header count when jobs are active', ()
     assert.equal(countPropsOf(unavailableTree).children, undefined)
     assert.equal(countPropsOf(unavailableTree)['data-active'], undefined)
 
-    for (const cleanup of cleanups) cleanup()
+    assert.equal(footer({ wide: false }), null)
+    runtime.unmount()
     assert.equal(sources[0].closed, true)
+    assert.equal(headingPropsOf(render())['aria-expanded'], true)
+    assert.equal(sources.length, 2)
+    assert.equal(values.has(preference), false)
+
+    // An updated default must not undo a manual collapse in this page.
+    values.set(preference, 'true')
+    const collapse = headingPropsOf(render()).onClick as () => void
+    collapse()
+    runtime.unmount()
+    assert.equal(headingPropsOf(render())['aria-expanded'], false)
+    assert.equal(values.get(preference), 'true')
   } finally {
-    for (const dispose of disposers.reverse()) dispose()
+    dispose()
     if (previousEventSource === undefined) {
       delete (globalThis as Record<string, unknown>).EventSource
     } else {

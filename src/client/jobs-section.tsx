@@ -66,12 +66,15 @@ function JobRow({ entry: { job, motion }, onMotionEnd, t, useSessions, useWorksp
   </li>
 }
 
-export function JobsSection(props: JobsProps) {
+export function JobsSection({ initialExpanded, onExpandedChange, ...props }: JobsProps & {
+  initialExpanded: boolean
+  onExpandedChange: (expanded: boolean) => void
+}) {
   const id = useId()
   const paneId = useId()
   const section = useRef<HTMLElement>(null)
   const [listClipped, setListClipped] = useState(false)
-  const [{ expanded, roster }, setState] = useState<SectionState>({ expanded: false, roster: { phase: 'loading' } })
+  const [{ expanded, roster }, setState] = useState<SectionState>({ expanded: initialExpanded, roster: { phase: 'loading' } })
   const listExpanded = expanded && !listClipped
 
   useLayoutEffect(() => {
@@ -138,7 +141,10 @@ export function JobsSection(props: JobsProps) {
               stays collapsed when the next job starts. */}
           <button type="button" className="dsh-background-jobs-heading" aria-expanded={listExpanded}
             aria-controls={paneId} aria-disabled={listClipped || undefined} onClick={() => {
-              if (!listClipped) setState(state => ({ ...state, expanded: !state.expanded }))
+              if (listClipped) return
+              const next = !expanded
+              onExpandedChange(next)
+              setState(state => ({ ...state, expanded: next }))
             }}>
             {label}
             <span className="dsh-background-jobs-arrow" aria-hidden="true">
