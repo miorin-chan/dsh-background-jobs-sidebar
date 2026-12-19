@@ -139,7 +139,7 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   const src = registered.get('dsh-background-jobs-sidebar') as {
     order: number
     subscribeWhen: string
-    items: { getSnapshot: () => Record<string, unknown>[] }
+    items: { getSnapshot: () => Record<string, unknown>[], subscribe: (listener: () => void) => () => void }
     status: { getSnapshot: () => { phase: string, message?: string } }
     onActivate: (id: string, ctx: { closePopover: () => void }) => void
   }
@@ -155,6 +155,7 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   assert.equal(FakeEventSource.instances.length, 1)
   const stream = FakeEventSource.instances[0]
   assert.equal(stream.url, '/api/dsh-background-jobs.watch')
+  assert.deepEqual(src.status.getSnapshot(), { phase: 'loading', message: '正在获取后台任务…' })
 
   stream.emit(JSON.stringify([
     { id: 'job-1', label: 'npm test', owner: 'sess-1', startedAt: 100, status: 'running' },
@@ -162,6 +163,7 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
     { id: 'job-3', label: 'shared', startedAt: 80, status: 'running' },
   ]))
   const items = src.items.getSnapshot()
+  assert.equal(src.status.getSnapshot().phase, 'ready')
   assert.equal(items.length, 3)
   assert.equal(items[0].kindLabel, '后台')
   assert.equal(items[0].subtitle, 'Build session')
@@ -179,15 +181,31 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   assert.deepEqual(opened, ['sess-1'])
   assert.equal(popoverClosed, 1)
 
-  // Connection error publishes unavailable status notice.
-  stream.fail()
-  assert.equal(src.status.getSnapshot().phase, 'unavailable')
-  assert.equal(src.items.getSnapshot().length, 0)
-
-  // Collapsing sidebar closes SSE immediately and clears status.
+  // Close while jobs are active, then reopen on the rail after they have finished.
   setSurface({ wide: false, popoverOpen: false, listVisible: false })
   assert.equal(stream.closed, true)
+  assert.equal(src.items.getSnapshot().length, 0)
   assert.equal(src.status.getSnapshot().phase, 'ready')
+  setSurface({ wide: false, popoverOpen: true, listVisible: true })
+  assert.equal(FakeEventSource.instances.length, 2)
+  const reopened = FakeEventSource.instances[1]
+  stream.emit(JSON.stringify([{ id: 'stale', label: 'Old', startedAt: 80, status: 'running' }]))
+  stream.fail()
+  assert.equal(src.status.getSnapshot().phase, 'loading')
+  assert.equal(src.items.getSnapshot().length, 0)
+  reopened.emit(JSON.stringify([{ id: 'current', label: 'Build', startedAt: 90, status: 'running' }]))
+  const phases: string[] = []
+  const stop = src.items.subscribe(() => phases.push(src.status.getSnapshot().phase))
+  reopened.fail()
+  stop()
+  assert.deepEqual(phases, ['unavailable'])
+  assert.equal(src.items.getSnapshot().length, 0)
+  assert.equal(src.status.getSnapshot().phase, 'unavailable')
+  reopened.emit('[]')
+  assert.equal(src.status.getSnapshot().phase, 'ready')
+  assert.equal(src.items.getSnapshot().length, 0)
+  setSurface({ wide: false, popoverOpen: false, listVisible: false })
+  assert.equal(reopened.closed, true)
 
   for (const dispose of hubEffects.reverse()) dispose()
   assert.equal(registered.size, 0)

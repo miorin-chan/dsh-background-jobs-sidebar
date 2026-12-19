@@ -43,13 +43,15 @@ function createJobsBridge(ctx: Context, hub: SidebarActivityHubV1) {
   const status = createStateSource<ActivitySourceStatus>({ phase: 'ready' })
   let jobs: readonly ActiveJob[] = []
   let source: EventSource | undefined
-  let unavailable = false
+  let phase: ActivitySourceStatus['phase'] = 'ready'
 
   const project = (): void => {
     const t = ctx.locale.bind(NS)
     const sessions = ctx.sessions.list.getSnapshot()
     const workspaces = ctx.workspaces.list.getSnapshot()
 
+    // Report a loss of freshness before clearing rows. Only confirm readiness after publishing the snapshot.
+    if (phase !== 'ready') status.set({ phase, message: t(phase) })
     items.set(jobs.map((job): ActivityItem => {
       const owner = job.owner
       const sessionTitle = owner === undefined ? undefined : sessions.byId[owner]?.displayTitle
@@ -72,7 +74,7 @@ function createJobsBridge(ctx: Context, hub: SidebarActivityHubV1) {
       }
     }))
 
-    status.set(unavailable ? { phase: 'unavailable', message: t('unavailable') } : { phase: 'ready' })
+    if (phase === 'ready' && status.getSnapshot().phase !== phase) status.set({ phase })
   }
 
   const closeStream = (): void => {
@@ -81,31 +83,34 @@ function createJobsBridge(ctx: Context, hub: SidebarActivityHubV1) {
       source = undefined
     }
     jobs = []
-    unavailable = false
+    phase = 'ready'
     project()
   }
 
   const openStream = (): void => {
-    if (source !== undefined || typeof EventSource === 'undefined') return
-    unavailable = false
-    const stream = new EventSource(JOBS_PATH)
+    if (source) return
+    let stream: EventSource
+    try {
+      stream = new EventSource(JOBS_PATH)
+    } catch {
+      phase = 'unavailable'
+      project()
+      return
+    }
     source = stream
+    phase = 'loading'
+    project()
     stream.onmessage = (event: MessageEvent<string>) => {
       if (source !== stream) return
       const parsed = parseActiveJobs(event.data)
-      if (parsed === undefined) {
-        jobs = []
-        unavailable = true
-      } else {
-        jobs = parsed
-        unavailable = false
-      }
+      jobs = parsed ?? []
+      phase = parsed ? 'ready' : 'unavailable'
       project()
     }
     stream.onerror = () => {
       if (source !== stream) return
       jobs = []
-      unavailable = true
+      phase = 'unavailable'
       project()
     }
   }
