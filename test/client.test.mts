@@ -144,6 +144,7 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
     onActivate: (id: string, ctx: { closePopover: () => void }) => void
   }
   assert.ok(src)
+  assert.equal(slots.has('plugins.bundle.config'), false)
   assert.equal(src.order, 20)
   assert.equal(src.subscribeWhen, 'surface-visible')
   // Collapsed sidebar: no SSE opened yet.
@@ -190,6 +191,7 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
 
   for (const dispose of hubEffects.reverse()) dispose()
   assert.equal(registered.size, 0)
+  assert.equal(slots.has('plugins.bundle.config'), true)
   assert.equal(surfaceListeners.size, 0)
 
   for (const dispose of effects.reverse()) dispose()

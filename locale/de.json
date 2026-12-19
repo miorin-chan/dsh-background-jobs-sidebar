@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Hintergrundaufgaben in der Seitenleiste",
-    "description": "Zeigt aktive Aufgaben aus allen Sitzungen direkt über der Kontoschaltfläche in der linken Seitenleiste an."
+    "description": "Überträgt aktive Hintergrundaufgaben aus allen Sitzungen und geteilte Aufgaben in die Aktivitätszentrale der Seitenleiste."
   }
 }
