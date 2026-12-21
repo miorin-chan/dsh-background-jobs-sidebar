@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "owner": "@miorin/dsh-background-jobs-sidebar",
+  "items": [
+    {
+      "id": "inbox",
+      "control": "switch",
+      "title": {
+        "de": "Hintergrundaufgaben in der Seitenleiste",
+        "en": "Background jobs sidebar",
+        "es": "Tareas en segundo plano en la barra lateral",
+        "fr": "Tâches en arrière-plan dans la barre latérale",
+        "ja": "バックグラウンドタスクのサイドバー",
+        "pt": "Tarefas em segundo plano na barra lateral",
+        "ru": "Фоновые задачи в боковой панели",
+        "zh": "后台任务侧栏"
+      },
+      "joins": [
+        "@miorin/dsh-activity-hub#inbox"
+      ],
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "de": "Ein",
+            "en": "On",
+            "es": "Activado",
+            "fr": "Activé",
+            "ja": "オン",
+            "pt": "Ativado",
+            "ru": "Вкл.",
+            "zh": "开启"
+          },
+          "target": { "enabled": true },
+          "requires": [
+            {
+              "item": "@miorin/dsh-activity-hub#surface",
+              "option": "on"
+            }
+          ]
+        },
+        {
+          "id": "off",
+          "label": {
+            "de": "Aus",
+            "en": "Off",
+            "es": "Desactivado",
+            "fr": "Désactivé",
+            "ja": "オフ",
+            "pt": "Desativado",
+            "ru": "Выкл.",
+            "zh": "关闭"
+          },
+          "target": { "enabled": false }
+        }
+      ]
+    }
+  ]
+}
