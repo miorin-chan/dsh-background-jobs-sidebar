@@ -7,8 +7,7 @@ into **Activity hub** (`@miorin/dsh-activity-hub`) in the left sidebar.
 
 ## Installation
 
-Requires DeepSeek Harness `0.3.0-rc.4` and `@miorin/dsh-activity-hub` (installed together
-in **List Modular Improvement Plan**).
+Requires `@miorin/dsh-activity-hub` (installed together in **List Modular Improvement Plan**).
 To install standalone, open **Plugins → Add plugin** and add both `@miorin/dsh-activity-hub`
 and `@miorin/dsh-background-jobs-sidebar`.
 
