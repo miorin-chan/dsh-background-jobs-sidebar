@@ -8,14 +8,14 @@ export const LABELS = {
     heading: 'Background jobs', kindTag: 'Job', unavailable: 'Job list unavailable',
     running: 'Running', stopping: 'Stopping', unowned: 'Shared job',
     hubRequiredTitle: 'Requires Activity hub',
-    hubRequiredHint: 'Enable Activity hub (@miorin/dsh-activity-hub) or install List Modular Improvement Plan to show background jobs in the sidebar.',
+    hubRequiredHint: 'Enable Activity hub (@miorin/dsh-activity-hub) to show background jobs in the sidebar.',
   },
   zh: {
     loading: '正在获取后台任务…',
     heading: '后台任务', kindTag: '后台', unavailable: '暂时无法读取后台任务',
     running: '运行中', stopping: '正在停止', unowned: '共享任务',
     hubRequiredTitle: '需要启用「侧栏中控台」',
-    hubRequiredHint: '启用「侧栏中控台」（@miorin/dsh-activity-hub）或安装「列表模块化改良计划」即可在侧栏统一查看后台任务。',
+    hubRequiredHint: '启用「侧栏中控台」（@miorin/dsh-activity-hub），即可在侧栏统一查看后台任务。',
   },
   ja: {
     loading: 'バックグラウンドタスクを読み込み中…',

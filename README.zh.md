@@ -7,8 +7,8 @@
 
 ## 安装
 
-需配合 `@miorin/dsh-activity-hub` 使用（推荐直接安装 **列表模块化改良计划**）。
-如需独立安装，请在 **插件 → 添加插件** 中一并启用 `@miorin/dsh-activity-hub` 与 `@miorin/dsh-background-jobs-sidebar`。
+需配合 `@miorin/dsh-activity-hub` 使用。
+请在 **插件 → 添加插件** 中一并启用 `@miorin/dsh-activity-hub` 与 `@miorin/dsh-background-jobs-sidebar`。
 
 ## 使用
 
