@@ -29,14 +29,14 @@ export const LABELS = {
     heading: 'Hintergrundaufgaben', kindTag: 'Job', unavailable: 'Aufgabenliste nicht verfügbar',
     running: 'Läuft', stopping: 'Wird gestoppt', unowned: 'Geteilte Aufgabe',
     hubRequiredTitle: 'Aktivitätszentrale erforderlich',
-    hubRequiredHint: 'Aktiviere Aktivitätszentrale (@miorin/dsh-activity-hub), um Hintergrundaufgaben in der Seitenleiste anzuzeigen.',
+    hubRequiredHint: 'Aktivieren Sie die Aktivitätszentrale (@miorin/dsh-activity-hub), um Hintergrundaufgaben in der Seitenleiste anzuzeigen.',
   },
   es: {
     loading: 'Cargando tareas en segundo plano…',
     heading: 'Tareas en segundo plano', kindTag: 'Tarea', unavailable: 'Lista de tareas no disponible',
     running: 'En ejecución', stopping: 'Deteniendo', unowned: 'Tarea compartida',
     hubRequiredTitle: 'Requiere Centro de actividad',
-    hubRequiredHint: 'Activa Centro de actividad (@miorin/dsh-activity-hub) para mostrar las tareas en segundo plano en la barra lateral.',
+    hubRequiredHint: 'Active el Centro de actividad (@miorin/dsh-activity-hub) para mostrar las tareas en segundo plano en la barra lateral.',
   },
   fr: {
     loading: 'Chargement des tâches en arrière-plan…',
