@@ -2,28 +2,32 @@ import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { addSiblingPlugin, click, completeSession, fixtureTitle, moveAway, newSession, q as query, renameSession, sessionRow, type Page, type Pilot } from '@miorin/dsh-plugin-shots'
+import { addSiblingPlugin, click, completeSession, fixtureText, moveAway, newSessionButton, q as query, renameSession, sessionRow, type Page, type Pilot, type SceneContext } from '@miorin/dsh-plugin-shots'
 
 const section = query('.dah')
 const heading = query('.dah-heading')
 const count = query('.dah-heading .dah-count')
 const rows = `[...document.querySelectorAll('.dah-list .dah-row')].filter(row => row.getClientRects().length > 0)`
-const firstOwner = '更新演示索引'
-const jobs = [
-  { prompt: '请开始演示索引检查。', label: '检查演示索引', owner: firstOwner },
-  { prompt: '请开始截图预览检查。', label: '检查截图预览', owner: fixtureTitle },
+const jobsFor = ({ locale, pick }: SceneContext) => [
+  { prompt: pick('请开始演示索引检查。', 'Start the demo index check.'), label: pick('检查演示索引', 'Check demo index'),
+    owner: pick('更新演示索引', 'Update demo index') },
+  { prompt: pick('请开始截图预览检查。', 'Start the screenshot preview check.'), label: pick('检查截图预览', 'Check screenshot previews'),
+    owner: fixtureText(locale).title },
 ] as const
 
-async function prepareJobs(page: Page) {
+async function prepareJobs(page: Page, context: SceneContext) {
+  const { locale, pick } = context
+  const jobs = jobsFor(context)
+  const text = fixtureText(locale)
   await page.waitFor(`(${count})?.innerText === '0' || (${count})?.innerText === '2'`, 30_000)
   if (await page.eval(`(${count}).innerText === '2'`)) return
-  await completeSession(page, jobs[0].prompt)
+  await completeSession(page, jobs[0].prompt, locale)
   await page.waitFor(`(${count})?.innerText === '1'`, 30_000)
-  await renameSession(page, firstOwner)
-  await click(page, newSession)
-  await page.waitFor(`(${sessionRow('新会话')})?.getAttribute('aria-selected') === 'true'
-    && document.querySelector('[data-composer-input][aria-label^="描述你想要构建的内容"]')?.getClientRects().length`)
-  await completeSession(page, jobs[1].prompt)
+  await renameSession(page, jobs[0].owner, locale)
+  await click(page, newSessionButton(locale))
+  await page.waitFor(`(${sessionRow(text.newSession)})?.getAttribute('aria-selected') === 'true'
+    && document.querySelector('[data-composer-input][aria-label^="${pick('描述你想要构建的内容', 'Describe what you want to build')}"]')?.getClientRects().length`)
+  await completeSession(page, jobs[1].prompt, locale)
   await page.waitFor(`(${count})?.innerText === '2'`, 30_000)
 }
 
@@ -35,7 +39,8 @@ async function ensureExpanded(page: Page, expanded: boolean) {
 }
 
 const pilot: Pilot = {
-  async seed(fixture) {
+  locales: ['zh', 'en'],
+  async seed(fixture, context) {
     const { home } = fixture
     await addSiblingPlugin(fixture, 'dsh-activity-hub')
     // A second Host-only bundle supplies bounded demo work to the real Jobs registry.
@@ -49,7 +54,7 @@ const pilot: Pilot = {
       writeFile(join(directory, 'cordis.patch.yml'), `- insert:\n    - id: ${name}\n      name: ${name}\n`),
       writeFile(join(directory, 'index.js'), `
 export const inject = ['jobs']
-const labels = new Map(${JSON.stringify(jobs.map(job => [job.prompt, job.label]))})
+const labels = new Map(${JSON.stringify(jobsFor(context).map(job => [job.prompt, job.label]))})
 export function apply(ctx) {
   const started = new Set()
   ctx.on('agent/inbox/inserted', ({ agent, message }) => {
@@ -76,8 +81,8 @@ export function apply(ctx) {
   scenes: [
     {
       id: 'entry',
-      async capture(page) {
-        await prepareJobs(page)
+      async capture(page, context) {
+        await prepareJobs(page, context)
         await ensureExpanded(page, false)
         await moveAway(page)
         const witness = await page.waitFor(`(() => {
@@ -92,13 +97,13 @@ export function apply(ctx) {
     },
     {
       id: 'main',
-      async capture(page) {
-        await prepareJobs(page)
+      async capture(page, context) {
+        await prepareJobs(page, context)
         await ensureExpanded(page, true)
         await page.waitFor(`(${heading})?.getAttribute('aria-expanded') === 'true'`)
         await moveAway(page)
-        const expected = [...jobs].map(job => ({
-          title: job.label, kind: '后台', source: job.owner, meta: '运行中',
+        const expected = jobsFor(context).map(job => ({
+          title: job.label, kind: context.pick('后台', 'Job'), source: job.owner, meta: context.pick('运行中', 'Running'),
         }))
         const witness = await page.waitFor(`(() => {
           const box = ${section}

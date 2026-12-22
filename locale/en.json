@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Background jobs sidebar",
-    "description": "Streams active background jobs from every session and shared jobs into Activity hub in the left sidebar.",
+    "description": "Shows running background jobs from every session in Activity hub. Requires Activity hub.",
     "detail": "docs/DETAIL.md"
   }
 }

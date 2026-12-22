@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Tarefas em segundo plano na barra lateral",
-    "description": "Envia tarefas em segundo plano ativas de todas as sessões e tarefas compartilhadas para a Central de atividades na barra lateral."
+    "description": "Mostra na Central de atividades as tarefas em segundo plano em execução de todas as sessões. Requer a Central de atividades."
   }
 }

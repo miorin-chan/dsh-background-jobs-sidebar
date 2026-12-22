@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Hintergrundaufgaben in der Seitenleiste",
-    "description": "Überträgt aktive Hintergrundaufgaben aus allen Sitzungen und geteilte Aufgaben in die Aktivitätszentrale der Seitenleiste."
+    "description": "Zeigt laufende Hintergrundaufgaben aller Sitzungen in der Aktivitätszentrale. Erfordert die Aktivitätszentrale."
   }
 }
