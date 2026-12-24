@@ -14,7 +14,7 @@
         "ja": "バックグラウンドタスクのサイドバー",
         "pt": "Tarefas em segundo plano na barra lateral",
         "ru": "Фоновые задачи в боковой панели",
-        "zh": "后台任务侧栏"
+        "zh": "侧栏后台任务"
       },
       "joins": [
         "@miorin/dsh-activity-hub#inbox"

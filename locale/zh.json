@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "后台任务侧栏",
+    "title": "侧栏后台任务",
     "description": "在「侧栏中控台」实时显示所有会话正在运行的后台任务。需要启用「侧栏中控台」。",
     "detail": "docs/DETAIL.zh.md"
   }
