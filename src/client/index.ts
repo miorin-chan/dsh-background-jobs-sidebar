@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import { subscribeSse, type SseSubscription } from '@miorin/dsh-http-bridge/client'
 import { JOBS_PATH, parseActiveJobs, type ActiveJob } from '../lib/jobs.js'
 import {
   ACTIVITY_HUB_SERVICE,
@@ -42,7 +43,7 @@ function createJobsBridge(ctx: Context, hub: SidebarActivityHubV1) {
   const items = createStateSource<readonly ActivityItem[]>([])
   const status = createStateSource<ActivitySourceStatus>({ phase: 'ready' })
   let jobs: readonly ActiveJob[] = []
-  let source: EventSource | undefined
+  let source: SseSubscription | undefined
   let phase: ActivitySourceStatus['phase'] = 'ready'
 
   const project = (): void => {
@@ -89,30 +90,24 @@ function createJobsBridge(ctx: Context, hub: SidebarActivityHubV1) {
 
   const openStream = (): void => {
     if (source) return
-    let stream: EventSource
-    try {
-      stream = new EventSource(JOBS_PATH)
-    } catch {
-      phase = 'unavailable'
-      project()
-      return
-    }
-    source = stream
     phase = 'loading'
     project()
-    stream.onmessage = (event: MessageEvent<string>) => {
-      if (source !== stream) return
-      const parsed = parseActiveJobs(event.data)
-      jobs = parsed ?? []
-      phase = parsed ? 'ready' : 'unavailable'
-      project()
-    }
-    stream.onerror = () => {
-      if (source !== stream) return
-      jobs = []
-      phase = 'unavailable'
-      project()
-    }
+    const stream = subscribeSse(JOBS_PATH, {
+      onEvent(event) {
+        if (source !== stream) return
+        const parsed = parseActiveJobs(event.data)
+        jobs = parsed ?? []
+        phase = parsed ? 'ready' : 'unavailable'
+        project()
+      },
+      onError() {
+        if (source !== stream) return
+        jobs = []
+        phase = 'unavailable'
+        project()
+      },
+    })
+    source = stream
   }
 
   const syncSurface = (): void => {

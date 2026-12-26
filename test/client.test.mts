@@ -11,34 +11,93 @@ const { plugin } = loadClientBundle(new URL('../client.js', import.meta.url), {
   expectedId: '@miorin/dsh-background-jobs-sidebar',
 })
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = []
+const encoder = new TextEncoder()
+
+interface FakeSseStream {
   readonly url: string
-  closed = false
-  onmessage: ((event: { data: string }) => void) | null = null
-  onerror: (() => void) | null = null
-  constructor(url: string) {
-    this.url = url
-    FakeEventSource.instances.push(this)
+  readonly init: RequestInit | undefined
+  readonly response: Response
+  closed: boolean
+  emit(data: string): void
+  fail(error?: unknown): void
+}
+
+function createFakeSseStream(url: string, init?: RequestInit): FakeSseStream {
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      controller = ctrl
+    },
+    cancel() {
+      stream.closed = true
+    },
+  })
+  const stream: FakeSseStream = {
+    url,
+    init,
+    closed: false,
+    response: new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+    }),
+    emit(data: string) {
+      try {
+        controller.enqueue(encoder.encode(`data: ${data}\n\n`))
+      } catch {
+        // Closed stream ignores stale test emissions.
+      }
+    },
+    fail(error = new Error('stream disconnected')) {
+      stream.closed = true
+      try {
+        controller.error(error)
+      } catch {
+        // Closed stream ignores stale test errors.
+      }
+    },
   }
-  emit(data: string) {
-    this.onmessage?.({ data })
-  }
-  fail() {
-    this.onerror?.()
-  }
-  close() {
-    this.closed = true
+  init?.signal?.addEventListener('abort', () => {
+    stream.closed = true
+    try {
+      controller.close()
+    } catch {
+      // Already closed or errored.
+    }
+  }, { once: true })
+  return stream
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 1500): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('Timed out waiting for condition')
+    await new Promise(resolve => setTimeout(resolve, 10))
   }
 }
 
-test('connects lazily to Activity hub, opens SSE only when surface is visible, and jumps to owned live sessions', t => {
-  FakeEventSource.instances = []
-  const prevEventSource = globalThis.EventSource
-  ;(globalThis as Record<string, unknown>).EventSource = FakeEventSource
+test('connects lazily to Activity hub, opens SSE via __DSH_TRANSPORT__.fetch only when surface is visible, and jumps to owned live sessions', async t => {
+  const streams: FakeSseStream[] = []
+  const globals = globalThis as {
+    fetch?: typeof fetch
+    __DSH_TRANSPORT__?: { fetch?: (input: string, init?: RequestInit) => Promise<Response> }
+  }
+  const prevFetch = globals.fetch
+  const prevTransport = globals.__DSH_TRANSPORT__
+  globals.fetch = async () => {
+    throw new Error('globalThis.fetch should not be called when __DSH_TRANSPORT__.fetch is available')
+  }
+  globals.__DSH_TRANSPORT__ = {
+    async fetch(url: string, init?: RequestInit) {
+      const stream = createFakeSseStream(url, init)
+      streams.push(stream)
+      return stream.response
+    },
+  }
   t.after(() => {
-    if (prevEventSource === undefined) delete (globalThis as Record<string, unknown>).EventSource
-    else globalThis.EventSource = prevEventSource
+    if (prevFetch === undefined) delete globals.fetch
+    else globals.fetch = prevFetch
+    if (prevTransport === undefined) delete globals.__DSH_TRANSPORT__
+    else globals.__DSH_TRANSPORT__ = prevTransport
   })
 
   const opened: string[] = []
@@ -70,7 +129,7 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   assertEightLocaleParity(labels)
   assert.equal(ctx.slots.has('sidebar.footer.action'), false)
   assert.equal(ctx.slots.get('plugins.bundle.config')?.options.key, '@miorin/dsh-background-jobs-sidebar')
-  assert.equal(FakeEventSource.instances.length, 0)
+  assert.equal(streams.length, 0)
 
   const registered = new Map<string, Record<string, unknown>>()
   const hubApi = {
@@ -95,22 +154,22 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   assert.equal(src.order, 20)
   assert.equal(src.subscribeWhen, 'surface-visible')
   // Collapsed sidebar: no SSE opened yet.
-  assert.equal(FakeEventSource.instances.length, 0)
+  assert.equal(streams.length, 0)
 
   // Opening wide sidebar opens SSE and projects jobs into flat hub items.
   surface.set({ wide: true, popoverOpen: false, listVisible: true })
-  assert.equal(FakeEventSource.instances.length, 1)
-  const stream = FakeEventSource.instances[0]
-  assert.equal(stream.url, '/api/dsh-background-jobs.watch')
   assert.deepEqual(src.status.getSnapshot(), { phase: 'loading', message: '正在获取后台任务…' })
+  await waitFor(() => streams.length === 1)
+  const stream = streams[0]
+  assert.equal(stream.url, '/api/dsh-background-jobs.watch')
 
   stream.emit(JSON.stringify([
     { id: 'job-1', label: 'npm test', owner: 'sess-1', startedAt: 100, status: 'running' },
     { id: 'job-2', label: 'cleanup', owner: 'sess-arch', startedAt: 90, status: 'stopping' },
     { id: 'job-3', label: 'shared', startedAt: 80, status: 'running' },
   ]))
+  await waitFor(() => src.status.getSnapshot().phase === 'ready')
   const items = src.items.getSnapshot()
-  assert.equal(src.status.getSnapshot().phase, 'ready')
   assert.equal(items.length, 3)
   assert.equal(items[0].kindLabel, '后台')
   assert.equal(items[0].subtitle, 'Build session')
@@ -134,25 +193,32 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   assert.equal(src.items.getSnapshot().length, 0)
   assert.equal(src.status.getSnapshot().phase, 'ready')
   surface.set({ wide: false, popoverOpen: true, listVisible: true })
-  assert.equal(FakeEventSource.instances.length, 2)
-  const reopened = FakeEventSource.instances[1]
+  await waitFor(() => streams.length === 2)
+  const reopened = streams[1]
   stream.emit(JSON.stringify([{ id: 'stale', label: 'Old', startedAt: 80, status: 'running' }]))
   stream.fail()
+  await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(src.status.getSnapshot().phase, 'loading')
   assert.equal(src.items.getSnapshot().length, 0)
   reopened.emit(JSON.stringify([{ id: 'current', label: 'Build', startedAt: 90, status: 'running' }]))
+  await waitFor(() => src.status.getSnapshot().phase === 'ready' && src.items.getSnapshot().length === 1)
   const phases: string[] = []
   const stop = src.items.subscribe(() => phases.push(src.status.getSnapshot().phase))
   reopened.fail()
+  await waitFor(() => src.status.getSnapshot().phase === 'unavailable')
   stop()
   assert.deepEqual(phases, ['unavailable'])
   assert.equal(src.items.getSnapshot().length, 0)
   assert.equal(src.status.getSnapshot().phase, 'unavailable')
-  reopened.emit('[]')
-  assert.equal(src.status.getSnapshot().phase, 'ready')
+
+  // subscribeSse reconnects automatically after a transient stream error.
+  await waitFor(() => streams.length === 3)
+  const recovered = streams[2]
+  recovered.emit('[]')
+  await waitFor(() => src.status.getSnapshot().phase === 'ready')
   assert.equal(src.items.getSnapshot().length, 0)
   surface.set({ wide: false, popoverOpen: false, listVisible: false })
-  assert.equal(reopened.closed, true)
+  assert.equal(recovered.closed, true)
 
   ctx.removeService('sidebarActivityHub')
   assert.equal(registered.size, 0)
