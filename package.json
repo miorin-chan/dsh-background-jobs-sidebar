@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-background-jobs-sidebar",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "description": "Streams active background jobs from every session into Activity hub in the left sidebar.",
   "type": "module",
