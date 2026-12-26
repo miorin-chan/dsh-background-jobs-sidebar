@@ -7,8 +7,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { subscribeSse, type SseSubscription } from '@miorin/dsh-http-bridge/client'
 import { JOBS_PATH, parseActiveJobs, type ActiveJob } from '../lib/jobs.js'
 import {
-  ACTIVITY_HUB_SERVICE,
-  isActivityHubV1,
+  connectActivityHub,
+  createActivityHubBridge,
   type ActivityItem,
   type ActivitySourceStatus,
   type ReadableSource,
@@ -149,18 +149,16 @@ function createJobsBridge(ctx: Context, hub: SidebarActivityHubV1) {
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, LABELS), `${NS}: locale`)
 
-  const hubAvailable = createStateSource(false)
-  ctx.effect(() => () => hubAvailable.dispose(), `${NS}: hub availability`)
-  registerSettings(ctx, hubAvailable)
+  const hubBridge = createActivityHubBridge()
+  ctx.effect(() => () => hubBridge.dispose(), `${NS}: hub availability`)
+  registerSettings(ctx, hubBridge.available)
 
-  ctx.inject([ACTIVITY_HUB_SERVICE] as never, (scope: Context) => {
-    const candidate: unknown = scope.get(ACTIVITY_HUB_SERVICE as never)
-    if (!isActivityHubV1(candidate)) return
-
-    scope.effect(() => {
-      hubAvailable.set(true)
-      const bridge = createJobsBridge(ctx, candidate)
-      const unregister = candidate.registerSource({
+  connectActivityHub(ctx, {
+    label: `${NS}: activity hub bridge`,
+    onConnected(hub) {
+      const detach = hubBridge.attach(hub)
+      const bridge = createJobsBridge(ctx, hub)
+      const unregister = hub.registerSource({
         id: NS,
         order: 20,
         subscribeWhen: 'surface-visible',
@@ -173,8 +171,8 @@ export function apply(ctx: Context): void {
       return () => {
         unregister()
         bridge.dispose()
-        hubAvailable.set(false)
+        detach()
       }
-    }, `${NS}: activity hub bridge`)
+    },
   })
 }
