@@ -1,27 +1,15 @@
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { test } from 'node:test'
+import {
+  assertEightLocaleParity,
+  createObservableSource,
+  createTestContext,
+  loadClientBundle,
+} from '@miorin/dsh-plugin-test-kit'
 
-const require = createRequire(import.meta.url)
-
-let registration: { id: string, factory: (req: (id: string) => unknown) => Record<string, unknown> } | undefined
-;(globalThis as Record<string, unknown>).window = {
-  __ModuleLoader__: {
-    load(entry: { id: string, factory: (req: (id: string) => unknown) => Record<string, unknown> }) {
-      registration = entry
-    },
-  },
-}
-await import('../client.js')
-assert.ok(registration)
-assert.equal(registration.id, '@miorin/dsh-background-jobs-sidebar')
-
-const plugin = registration.factory(id => id === '@deepseek-ai/dsh-client-ui-primitives'
-  ? { StateDot: () => null }
-  : require(id)) as {
-  inject: string[]
-  apply: (ctx: unknown) => void
-}
+const { plugin } = loadClientBundle(new URL('../client.js', import.meta.url), {
+  expectedId: '@miorin/dsh-background-jobs-sidebar',
+})
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -44,97 +32,56 @@ class FakeEventSource {
   }
 }
 
-test('connects lazily to Activity hub, opens SSE only when surface is visible, and jumps to owned live sessions', () => {
+test('connects lazily to Activity hub, opens SSE only when surface is visible, and jumps to owned live sessions', t => {
   FakeEventSource.instances = []
+  const prevEventSource = globalThis.EventSource
   ;(globalThis as Record<string, unknown>).EventSource = FakeEventSource
-
-  const effects: (() => void)[] = []
-  const hubEffects: (() => void)[] = []
-  const locales = new Map<string, Record<string, Record<string, string>>>()
-  const slots = new Map<string, { opts: Record<string, unknown>, render: unknown }>()
-  const opened: string[] = []
-  const surfaceListeners = new Set<() => void>()
-  let surface = { wide: false, popoverOpen: false, listVisible: false }
-  const setSurface = (next: typeof surface) => {
-    surface = next
-    for (const fn of surfaceListeners) fn()
-  }
-
-  let injectCb: ((scope: unknown) => void) | undefined
-  assert.deepEqual(plugin.inject, ['locale', 'slots', 'sessions', 'workspaces', 'uiWorkspace'])
-
-  plugin.apply({
-    effect(install: () => () => void) { effects.push(install()) },
-    inject(names: string[], cb: (scope: unknown) => void) {
-      assert.deepEqual(names, ['sidebarActivityHub'])
-      injectCb = cb
-    },
-    locale: {
-      register(ns: string, labels: Record<string, Record<string, string>>) {
-        locales.set(ns, labels)
-        return () => { locales.delete(ns) }
-      },
-      bind(ns: string) {
-        return (key: string) => locales.get(ns)?.zh?.[key] ?? key
-      },
-      subscribe: () => () => {},
-    },
-    slots: {
-      inject: (_name: string, install: () => () => void) => install(),
-      register(opts: Record<string, unknown>, render: unknown) {
-        slots.set(String(opts.name), { opts, render })
-        return () => { slots.delete(String(opts.name)) }
-      },
-    },
-    sessions: {
-      list: {
-        getSnapshot: () => ({
-          byId: {
-            'sess-1': { displayTitle: 'Build session' },
-            'sess-arch': { displayTitle: 'Archived session' },
-          },
-        }),
-        subscribe: () => () => {},
-      },
-    },
-    workspaces: {
-      list: {
-        getSnapshot: () => ({ archivedSessionIds: ['sess-arch'] }),
-        subscribe: () => () => {},
-      },
-    },
-    uiWorkspace: {
-      openSession(id: string) { opened.push(id) },
-    },
+  t.after(() => {
+    if (prevEventSource === undefined) delete (globalThis as Record<string, unknown>).EventSource
+    else globalThis.EventSource = prevEventSource
   })
 
-  const labels = locales.get('dsh-background-jobs-sidebar')
+  const opened: string[] = []
+  const sessionsList = createObservableSource({
+    byId: {
+      'sess-1': { displayTitle: 'Build session' },
+      'sess-arch': { displayTitle: 'Archived session' },
+    },
+  })
+  const workspacesList = createObservableSource({ archivedSessionIds: ['sess-arch'] })
+  const surface = createObservableSource({ wide: false, popoverOpen: false, listVisible: false })
+
+  assert.deepEqual(plugin.inject, ['locale', 'slots', 'sessions', 'workspaces', 'uiWorkspace'])
+
+  const ctx = createTestContext({
+    activeLocale: 'zh',
+    services: {
+      sessions: { list: sessionsList },
+      workspaces: { list: workspacesList },
+      uiWorkspace: {
+        openSession(id: string) { opened.push(id) },
+      },
+    },
+  })
+  plugin.apply(ctx)
+
+  const labels = ctx.locale.getNamespace('dsh-background-jobs-sidebar')
   assert.ok(labels)
-  assert.equal(Object.keys(labels).length, 8)
-  for (const dict of Object.values(labels)) {
-    assert.deepEqual(Object.keys(dict).sort(), Object.keys(labels.en).sort())
-  }
-  assert.equal(slots.has('sidebar.footer.action'), false)
-  assert.equal(slots.get('plugins.bundle.config')?.opts.key, '@miorin/dsh-background-jobs-sidebar')
+  assertEightLocaleParity(labels)
+  assert.equal(ctx.slots.has('sidebar.footer.action'), false)
+  assert.equal(ctx.slots.get('plugins.bundle.config')?.options.key, '@miorin/dsh-background-jobs-sidebar')
   assert.equal(FakeEventSource.instances.length, 0)
 
   const registered = new Map<string, Record<string, unknown>>()
   const hubApi = {
     version: 1,
-    surface: {
-      getSnapshot: () => surface,
-      subscribe(fn: () => void) { surfaceListeners.add(fn); return () => { surfaceListeners.delete(fn) } },
-    },
+    surface,
     registerSource(src: Record<string, unknown>) {
       registered.set(String(src.id), src)
       return () => { registered.delete(String(src.id)) }
     },
   }
-  assert.ok(injectCb)
-  injectCb({
-    get: (name: string) => name === 'sidebarActivityHub' ? hubApi : undefined,
-    effect(install: () => () => void) { hubEffects.push(install()) },
-  })
+  ctx.setService('sidebarActivityHub', hubApi)
 
   const src = registered.get('dsh-background-jobs-sidebar') as {
     order: number
@@ -144,14 +91,14 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
     onActivate: (id: string, ctx: { closePopover: () => void }) => void
   }
   assert.ok(src)
-  assert.equal(slots.has('plugins.bundle.config'), false)
+  assert.equal(ctx.slots.has('plugins.bundle.config'), false)
   assert.equal(src.order, 20)
   assert.equal(src.subscribeWhen, 'surface-visible')
   // Collapsed sidebar: no SSE opened yet.
   assert.equal(FakeEventSource.instances.length, 0)
 
   // Opening wide sidebar opens SSE and projects jobs into flat hub items.
-  setSurface({ wide: true, popoverOpen: false, listVisible: true })
+  surface.set({ wide: true, popoverOpen: false, listVisible: true })
   assert.equal(FakeEventSource.instances.length, 1)
   const stream = FakeEventSource.instances[0]
   assert.equal(stream.url, '/api/dsh-background-jobs.watch')
@@ -182,11 +129,11 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   assert.equal(popoverClosed, 1)
 
   // Close while jobs are active, then reopen on the rail after they have finished.
-  setSurface({ wide: false, popoverOpen: false, listVisible: false })
+  surface.set({ wide: false, popoverOpen: false, listVisible: false })
   assert.equal(stream.closed, true)
   assert.equal(src.items.getSnapshot().length, 0)
   assert.equal(src.status.getSnapshot().phase, 'ready')
-  setSurface({ wide: false, popoverOpen: true, listVisible: true })
+  surface.set({ wide: false, popoverOpen: true, listVisible: true })
   assert.equal(FakeEventSource.instances.length, 2)
   const reopened = FakeEventSource.instances[1]
   stream.emit(JSON.stringify([{ id: 'stale', label: 'Old', startedAt: 80, status: 'running' }]))
@@ -204,15 +151,14 @@ test('connects lazily to Activity hub, opens SSE only when surface is visible, a
   reopened.emit('[]')
   assert.equal(src.status.getSnapshot().phase, 'ready')
   assert.equal(src.items.getSnapshot().length, 0)
-  setSurface({ wide: false, popoverOpen: false, listVisible: false })
+  surface.set({ wide: false, popoverOpen: false, listVisible: false })
   assert.equal(reopened.closed, true)
 
-  for (const dispose of hubEffects.reverse()) dispose()
+  ctx.removeService('sidebarActivityHub')
   assert.equal(registered.size, 0)
-  assert.equal(slots.has('plugins.bundle.config'), true)
-  assert.equal(surfaceListeners.size, 0)
+  assert.equal(ctx.slots.has('plugins.bundle.config'), true)
+  assert.equal(surface.listenerCount, 0)
 
-  for (const dispose of effects.reverse()) dispose()
-  assert.equal(locales.size, 0)
-  assert.equal(slots.size, 0)
+  ctx.disposeSync()
+  ctx.assertClean([sessionsList, workspacesList, surface])
 })
